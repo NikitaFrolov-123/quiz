@@ -199,13 +199,13 @@ $displayEmail = (string)($_POST['email'] ?? $currentUser['email']);
             <?php if (!empty($currentUser['avatar_path'])): ?>
                 <img src="<?= e($currentUser['avatar_path']) ?>" alt="Иконка профиля" class="avatar-preview">
             <?php else: ?>
-                <div class="avatar-preview" style="display:flex;align-items:center;justify-content:center;background:#ddf4ff;color:#1899d6;font-size:28px;font-weight:900;">
+                <div class="avatar-preview">
                     <?= e(mb_strtoupper(mb_substr($currentUser['username'], 0, 1))) ?>
                 </div>
             <?php endif; ?>
 
             <div>
-                <h2 style="margin:0 0 4px;"><?= e($currentUser['username']) ?></h2>
+                <h2><?= e($currentUser['username']) ?></h2>
                 <div class="hint">
                     Роль: <strong><?= e($currentUser['role']) ?></strong> ·
                     Статус: <strong><?= (int)$currentUser['is_banned'] === 1 ? 'Заблокирован' : 'Активен' ?></strong>

@@ -184,15 +184,14 @@ $captchaQuestion = (string)($_SESSION['feedback_captcha_question'] ?? '2 + 2 = ?
                       placeholder="Опишите ваш вопрос или предложение"><?= e($_POST['message'] ?? '') ?></textarea>
         </label>
 
-        <div class="full-width" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border: 2px solid var(--duo-border); border-radius: 14px; background: var(--duo-surface);">
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
-                <span style="font-size: 14px; font-weight: 800;">Проверка:</span>
+        <div class="card-header-row full-width">
+            <div class="inline-form">
+                <span class="hint">Проверка:</span>
                 <span class="score-badge"><?= e($captchaQuestion) ?></span>
-                <input type="number" name="captcha_answer" required placeholder="Ответ"
-                       style="width: 110px; padding: 9px 12px; background: #ffffff;">
+                <input type="number" name="captcha_answer" class="input-small" required placeholder="Ответ">
             </div>
 
-            <button type="submit" class="btn btn-primary" style="padding: 10px 20px; border-radius: 12px; font-size: 13px;">
+            <button type="submit" class="btn btn-primary btn-small">
                 Отправить сообщение
             </button>
         </div>
@@ -204,7 +203,7 @@ $captchaQuestion = (string)($_SESSION['feedback_captcha_question'] ?? '2 + 2 = ?
         <h3>Сообщения пользователей (администратор)</h3>
 
         <?php if ($editFeedback !== null): ?>
-            <form method="post" action="?mod=obratnaya_svyaz" class="form-grid" style="margin-bottom: 20px;">
+            <form method="post" action="?mod=obratnaya_svyaz" class="form-grid">
                 <?= csrfInput() ?>
                 <input type="hidden" name="post_action" value="update_feedback">
                 <input type="hidden" name="feedback_id" value="<?= (int)$editFeedback['id'] ?>">

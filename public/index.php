@@ -54,14 +54,14 @@ if ($currentUser !== null) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Викторина с рейтингом</title>
-    <link rel="stylesheet" href="/quiz_rating/public/oformlenie/style.css?v=9">
+    <link rel="stylesheet" href="/quiz_rating/public/oformlenie/style.css?v=10">
 </head>
 <body>
 <header class="topbar">
     <div class="container topbar-inner">
         <a href="?mod=reyting_i_bany" class="brand">Викторина</a>
 
-        <nav class="nav-links">
+        <nav class="nav-links" aria-label="Основная навигация">
             <a href="?mod=igra_viktorina" class="<?= $mod === 'igra_viktorina' ? 'active' : '' ?>">Играть</a>
             <a href="?mod=reyting_i_bany" class="<?= $mod === 'reyting_i_bany' ? 'active' : '' ?>">Рейтинг</a>
 
@@ -91,6 +91,16 @@ if ($currentUser !== null) {
                 <a href="?mod=vhod_registraciya&action=register" class="btn btn-small btn-secondary">Регистрация</a>
             <?php endif; ?>
         </div>
+
+        <button type="button"
+                id="burgerBtn"
+                class="burger-btn"
+                aria-label="Открыть меню"
+                aria-expanded="false">
+            <span></span>
+            <span></span>
+            <span></span>
+        </button>
     </div>
 </header>
 
@@ -145,6 +155,6 @@ if ($currentUser !== null) {
     </div>
 </footer>
 
-<script src="/quiz_rating/public/oformlenie/app.js?v=9"></script>
+<script src="/quiz_rating/public/oformlenie/app.js?v=10"></script>
 </body>
 </html>

@@ -153,38 +153,36 @@ $users = $pdo->query(
                         </td>
 
                         <?php if ($isAdmin): ?>
-                            <td style="min-width: 250px;">
+                            <td>
                                 <?php if ((int)$u['id'] === (int)$currentUser['id']): ?>
                                     <span class="hint">Текущий аккаунт</span>
                                 <?php else: ?>
-                                    <div style="display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 2px solid var(--duo-border); border-radius: 12px; background: var(--duo-surface);">
-                                        <form method="post" action="?mod=reyting_i_bany" style="display: flex; align-items: center; gap: 8px;">
+                                    <div class="actions-cell">
+                                        <form method="post" action="?mod=reyting_i_bany" class="inline-form">
                                             <?= csrfInput() ?>
                                             <input type="hidden" name="post_action" value="set_score">
                                             <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                                            <input type="number" name="score" min="0" max="1000000"
-                                                   value="<?= (int)$u['score'] ?>"
-                                                   style="width: 84px; padding: 6px 10px; font-size: 13px; background: #ffffff;">
-                                            <button type="submit" class="btn btn-small btn-secondary" style="flex: 1;">Сохранить XP</button>
+                                            <input type="number" name="score" class="input-small" min="0" max="1000000"
+                                                   value="<?= (int)$u['score'] ?>">
+                                            <button type="submit" class="btn btn-small btn-secondary">Сохранить XP</button>
                                         </form>
 
                                         <form method="post" action="?mod=reyting_i_bany" onsubmit="return confirm('Сбросить прогресс и очки пользователя и выдать предупреждение о бане?');">
                                             <?= csrfInput() ?>
                                             <input type="hidden" name="post_action" value="reset_progress">
                                             <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                                            <button type="submit" class="btn btn-small" style="width: 100%; background: #fff4cc; color: #7a5200; box-shadow: 0 3px 0 #e0c36a;">
+                                            <button type="submit" class="btn btn-small">
                                                 Сбросить прогресс
                                             </button>
                                         </form>
 
                                         <?php if ((int)$u['is_banned'] === 0): ?>
-                                            <form method="post" action="?mod=reyting_i_bany" style="display: flex; align-items: center; gap: 8px;">
+                                            <form method="post" action="?mod=reyting_i_bany" class="inline-form">
                                                 <?= csrfInput() ?>
                                                 <input type="hidden" name="post_action" value="ban">
                                                 <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                                                <input type="text" name="ban_reason"
-                                                       placeholder="Причина бана" value="Нарушение правил"
-                                                       style="flex: 1; min-width: 110px; padding: 6px 10px; font-size: 13px; background: #ffffff;">
+                                                <input type="text" name="ban_reason" class="input-medium"
+                                                       placeholder="Причина бана" value="Нарушение правил">
                                                 <button type="submit" class="btn btn-small btn-danger">Забанить</button>
                                             </form>
                                         <?php else: ?>
@@ -192,7 +190,7 @@ $users = $pdo->query(
                                                 <?= csrfInput() ?>
                                                 <input type="hidden" name="post_action" value="unban">
                                                 <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                                                <button type="submit" class="btn btn-small btn-primary" style="width: 100%;">Разбанить</button>
+                                                <button type="submit" class="btn btn-small btn-primary">Разбанить</button>
                                             </form>
                                         <?php endif; ?>
                                     </div>

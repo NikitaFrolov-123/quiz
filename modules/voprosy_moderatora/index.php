@@ -244,7 +244,7 @@ $catFormName = (string)($editCategory['name'] ?? '');
 <div class="card">
     <h2>Управление категориями</h2>
 
-    <form method="post" action="?mod=voprosy_moderatora" class="inline-form" style="margin-bottom: 16px;">
+    <form method="post" action="?mod=voprosy_moderatora" class="inline-form">
         <?= csrfInput() ?>
         <input type="hidden" name="post_action" value="save_category">
         <input type="hidden" name="category_id" value="<?= $catFormId ?>">

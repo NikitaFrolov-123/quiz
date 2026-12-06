@@ -248,20 +248,20 @@ if ($selectedCategory === null):
     <?php if (empty($topics)): ?>
         <p>Темы пока не добавлены.</p>
     <?php else: ?>
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 16px;">
+        <div class="topics-grid">
             <?php foreach ($topics as $topic): ?>
                 <?php
                 $totalQ = (int)$topic['total_questions'];
                 $answeredQ = (int)$topic['answered_questions'];
                 $bgPart = '';
                 if (!empty($topic['bg_image_path'])) {
-                    $bgPart = 'background-image: linear-gradient(rgba(255,255,255,0.92), rgba(255,255,255,0.96)), url(\'' . e($topic['bg_image_path']) . '\'); background-size: cover; background-position: center;';
+                    $bgPart = ' style="background-image: linear-gradient(rgba(246,247,249,0.92), rgba(246,247,249,0.96)), url(\'' . e($topic['bg_image_path']) . '\'); background-size: cover; background-position: center;"';
                 }
                 ?>
-                <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 20px; border-radius: 16px; border: 2px solid #e5e5e5; border-bottom: 4px solid #e5e5e5; background-color: #ffffff; <?= $bgPart ?>">
+                <div class="topic-card"<?= $bgPart ?>>
                     <div>
-                        <h3 style="margin: 0 0 8px; font-size: 18px; color: #3c3c3c;"><?= e($topic['name']) ?></h3>
-                        <div style="font-size: 13px; font-weight: 800; color: #777777;">
+                        <h3 class="topic-title"><?= e($topic['name']) ?></h3>
+                        <div class="topic-meta">
                             Пройдено: <?= $answeredQ ?> из <?= $totalQ ?> вопросов
                         </div>
                     </div>
@@ -320,18 +320,6 @@ if ($selectedCategory === null):
         'medium' => 'Вопросы средней сложности с проверкой деталей.',
         'hard'   => 'Сложный уровень для тех, кто хочет больше XP.',
     ];
-
-    $diffCardColors = [
-        'easy'   => 'border-color: #9be85c; border-bottom-color: #46a302; background: #f6ffed;',
-        'medium' => 'border-color: #84d8ff; border-bottom-color: #1899d6; background: #f0faff;',
-        'hard'   => 'border-color: #ff9c9c; border-bottom-color: #ea2b2b; background: #fff5f5;',
-    ];
-
-    $diffTagColors = [
-        'easy'   => 'background: #d7ffb8; color: #2b6e00;',
-        'medium' => 'background: #ddf4ff; color: #1899d6;',
-        'hard'   => 'background: #ffdfe0; color: #b51919;',
-    ];
 ?>
 <div class="card">
     <div class="card-header-row">
@@ -346,7 +334,7 @@ if ($selectedCategory === null):
         <div class="alert alert-<?= e($feedbackBanner['type']) ?>"><?= e($feedbackBanner['text']) ?></div>
     <?php endif; ?>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 16px;">
+    <div class="difficulty-grid">
         <?php foreach ($allowedDifficulties as $diffKey): ?>
             <?php
             $tCount = $statsByDiff[$diffKey]['total'];
@@ -354,14 +342,12 @@ if ($selectedCategory === null):
             $leftCount = max(0, $tCount - $aCount);
             $btnClass = $diffKey === 'easy' ? 'btn-primary' : ($diffKey === 'medium' ? 'btn-secondary' : 'btn-danger');
             ?>
-            <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 20px; border-radius: 16px; border: 2px solid #e5e5e5; border-bottom-width: 4px; <?= $diffCardColors[$diffKey] ?>">
+            <div class="difficulty-card diff-<?= $diffKey ?>">
                 <div>
-                    <span style="display: inline-block; padding: 4px 10px; border-radius: 10px; font-size: 12px; font-weight: 900; text-transform: uppercase; <?= $diffTagColors[$diffKey] ?>">
-                        <?= e($difficultyLabels[$diffKey]) ?>
-                    </span>
-                    <h3 style="margin: 10px 0 6px; font-size: 18px; color: #3c3c3c;"><?= e($difficultyLabels[$diffKey]) ?> сложность</h3>
-                    <p style="margin: 0 0 12px; font-size: 13px; color: #555555;"><?= e($diffDescriptions[$diffKey]) ?></p>
-                    <div style="font-size: 13px; font-weight: 800; color: #3c3c3c;">
+                    <span class="difficulty-badge"><?= e($difficultyLabels[$diffKey]) ?></span>
+                    <h3 class="topic-title"><?= e($difficultyLabels[$diffKey]) ?> сложность</h3>
+                    <p class="hint"><?= e($diffDescriptions[$diffKey]) ?></p>
+                    <div class="topic-meta">
                         Осталось: <?= $leftCount ?> из <?= $tCount ?>
                     </div>
                 </div>
@@ -383,7 +369,7 @@ if ($selectedCategory === null):
         <?php endforeach; ?>
     </div>
 
-    <div style="margin-top: 20px;">
+    <div class="form-actions">
         <a href="?mod=igra_viktorina" class="btn btn-small">← К выбору темы</a>
     </div>
 </div>
@@ -433,7 +419,7 @@ if ($selectedCategory === null):
 
     $bgStyle = '';
     if (!empty($selectedCategory['bg_image_path'])) {
-        $bgStyle = ' style="background-image: linear-gradient(rgba(255,255,255,0.94), rgba(255,255,255,0.94)), url(\'' . e($selectedCategory['bg_image_path']) . '\'); background-size: cover; background-position: center;"';
+        $bgStyle = ' style="background-image: linear-gradient(rgba(246,247,249,0.94), rgba(246,247,249,0.94)), url(\'' . e($selectedCategory['bg_image_path']) . '\'); background-size: cover; background-position: center;"';
     }
 ?>
 <div class="card">

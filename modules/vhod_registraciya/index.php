@@ -187,24 +187,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <label>
                 Логин:
-                <input type="text" name="username" required maxlength="30"
+                <input type="text" name="username" required maxlength="30" autocomplete="username"
                        value="<?= e($_POST['username'] ?? '') ?>" placeholder="Например, player_01">
             </label>
 
             <label>
                 Email:
-                <input type="email" name="email" required maxlength="120"
+                <input type="email" name="email" required maxlength="120" autocomplete="email"
                        value="<?= e($_POST['email'] ?? '') ?>" placeholder="name@example.com">
             </label>
 
             <label>
                 Пароль:
-                <input type="password" name="password" required minlength="6" placeholder="Минимум 6 символов">
+                <input type="password" name="password" required minlength="6" autocomplete="new-password"
+                       placeholder="Минимум 6 символов">
             </label>
 
             <label>
                 Повторите пароль:
-                <input type="password" name="password_confirm" required minlength="6" placeholder="Повторите пароль">
+                <input type="password" name="password_confirm" required minlength="6" autocomplete="new-password"
+                       placeholder="Повторите пароль">
             </label>
 
             <div class="form-actions full-width">
@@ -221,12 +223,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <label>
                 Логин или Email:
-                <input type="text" name="login" required value="<?= e($_POST['login'] ?? '') ?>">
+                <input type="text" name="login" required autocomplete="username"
+                       value="<?= e($_POST['login'] ?? '') ?>">
             </label>
 
             <label>
                 Пароль:
-                <input type="password" name="password" required>
+                <input type="password" name="password" required autocomplete="current-password">
             </label>
 
             <div class="form-actions full-width">
