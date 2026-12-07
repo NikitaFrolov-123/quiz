@@ -6,13 +6,18 @@ if (!defined('APP_RUNNING')) {
     exit;
 }
 
+if (!function_exists('postString')) {
+    function postString(string $key, string $default = ''): string
+    {
+        return isset($_POST[$key]) && is_string($_POST[$key]) ? trim($_POST[$key]) : $default;
+    }
+}
+
 $currentUser = requireRole(['moderator', 'admin']);
 $pdo = getDbConnection();
 
 $errors = [];
 $successMessage = '';
-$editQuestion = null;
-$editCategory = null;
 
 $difficultyLabels = [
     'easy'   => 'Лёгкая',
@@ -20,211 +25,195 @@ $difficultyLabels = [
     'hard'   => 'Сложная',
 ];
 
+$filterCategoryId = (int)($_GET['category_id'] ?? 0);
+$baseUrl = '?mod=voprosy_moderatora' . ($filterCategoryId > 0 ? '&amp;category_id=' . $filterCategoryId : '');
+
+$formQuestion = null;
+$formCategory = null;
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
         $errors[] = 'Ошибка проверки CSRF-токена. Обновите страницу и повторите действие.';
     } else {
-        $postAction = (string)($_POST['post_action'] ?? '');
+        $postAction = postString('post_action');
 
-        if ($postAction === 'save_category') {
-            $catId = (int)($_POST['category_id'] ?? 0);
-            $catName = trim((string)($_POST['category_name'] ?? ''));
+        try {
+            if ($postAction === 'save_category') {
+                $catId = (int)postString('category_id');
+                $catName = postString('category_name');
 
-            if (mb_strlen($catName) < 2 || mb_strlen($catName) > 100) {
-                $errors[] = 'Название категории должно быть от 2 до 100 символов.';
-            } else {
-                if ($catId > 0) {
-                    $updCat = $pdo->prepare('UPDATE categories SET name = :name WHERE id = :id');
-                    $updCat->execute(['name' => $catName, 'id' => $catId]);
+                if (mb_strlen($catName) < 2 || mb_strlen($catName) > 100) {
+                    $errors[] = 'Название категории должно быть от 2 до 100 символов.';
+                    $formCategory = ['id' => $catId, 'name' => $catName];
+                } elseif ($catId > 0) {
+                    $pdo->prepare('UPDATE categories SET name = :name WHERE id = :id')
+                        ->execute(['name' => $catName, 'id' => $catId]);
                     $successMessage = 'Категория обновлена.';
                 } else {
-                    $insCat = $pdo->prepare('INSERT INTO categories (name) VALUES (:name)');
-                    $insCat->execute(['name' => $catName]);
+                    $pdo->prepare('INSERT INTO categories (name) VALUES (:name)')
+                        ->execute(['name' => $catName]);
                     $successMessage = 'Новая категория добавлена.';
                 }
-            }
-        } elseif ($postAction === 'delete_category') {
-            $catId = (int)($_POST['category_id'] ?? 0);
-            if ($catId > 0) {
+            } elseif ($postAction === 'delete_category') {
+                $catId = (int)postString('category_id');
                 $countCats = (int)$pdo->query('SELECT COUNT(*) FROM categories')->fetchColumn();
+
                 if ($countCats <= 1) {
                     $errors[] = 'Нельзя удалить последнюю категорию.';
                 } else {
-                    $delCat = $pdo->prepare('DELETE FROM categories WHERE id = :id');
-                    $delCat->execute(['id' => $catId]);
-                    $successMessage = 'Категория удалена.';
+                    $del = $pdo->prepare('DELETE FROM categories WHERE id = :id');
+                    $del->execute(['id' => $catId]);
+                    if ($del->rowCount() > 0) {
+                        $successMessage = 'Категория удалена.';
+                    } else {
+                        $errors[] = 'Категория не найдена.';
+                    }
                 }
-            }
-        } elseif ($postAction === 'delete') {
-            $questionId = (int)($_POST['question_id'] ?? 0);
-            if ($questionId > 0) {
-                $delStmt = $pdo->prepare('DELETE FROM questions WHERE id = :id');
-                $delStmt->execute(['id' => $questionId]);
-                $successMessage = 'Вопрос удалён.';
-            }
-        } elseif ($postAction === 'save') {
-            $questionId = (int)($_POST['question_id'] ?? 0);
-            $categoryId = (int)($_POST['category_id'] ?? 0);
-            $difficulty = strtolower(trim((string)($_POST['difficulty'] ?? 'easy')));
-            $questionText = trim((string)($_POST['question_text'] ?? ''));
-            $optionA = trim((string)($_POST['option_a'] ?? ''));
-            $optionB = trim((string)($_POST['option_b'] ?? ''));
-            $optionC = trim((string)($_POST['option_c'] ?? ''));
-            $optionD = trim((string)($_POST['option_d'] ?? ''));
-            $correctOption = strtoupper(trim((string)($_POST['correct_option'] ?? 'A')));
-            $points = (int)($_POST['points'] ?? 10);
-
-            if ($categoryId <= 0) {
-                $errors[] = 'Выберите категорию.';
-            }
-            if (!isset($difficultyLabels[$difficulty])) {
-                $errors[] = 'Выберите корректную сложность вопроса.';
-            }
-            if (mb_strlen($questionText) < 3) {
-                $errors[] = 'Текст вопроса слишком короткий.';
-            }
-            if ($optionA === '' || $optionB === '' || $optionC === '' || $optionD === '') {
-                $errors[] = 'Заполните все 4 варианта ответа (A, B, C, D).';
-            }
-            if (!in_array($correctOption, ['A', 'B', 'C', 'D'], true)) {
-                $errors[] = 'Выберите правильный вариант ответа (A, B, C или D).';
-            }
-            if ($points < 1 || $points > 1000) {
-                $errors[] = 'Количество баллов должно быть от 1 до 1000.';
-            }
-
-            if (empty($errors)) {
-                if ($questionId > 0) {
-                    $updStmt = $pdo->prepare(
-                        'UPDATE questions
-                         SET category_id = :category_id,
-                             difficulty = :difficulty,
-                             question_text = :question_text,
-                             option_a = :option_a,
-                             option_b = :option_b,
-                             option_c = :option_c,
-                             option_d = :option_d,
-                             correct_option = :correct_option,
-                             points = :points
-                         WHERE id = :id'
-                    );
-                    $updStmt->execute([
-                        'category_id' => $categoryId,
-                        'difficulty' => $difficulty,
-                        'question_text' => $questionText,
-                        'option_a' => $optionA,
-                        'option_b' => $optionB,
-                        'option_c' => $optionC,
-                        'option_d' => $optionD,
-                        'correct_option' => $correctOption,
-                        'points' => $points,
-                        'id' => $questionId,
-                    ]);
-                    $successMessage = 'Вопрос успешно обновлён.';
+            } elseif ($postAction === 'delete') {
+                $del = $pdo->prepare('DELETE FROM questions WHERE id = :id');
+                $del->execute(['id' => (int)postString('question_id')]);
+                if ($del->rowCount() > 0) {
+                    $successMessage = 'Вопрос удалён.';
                 } else {
-                    $insStmt = $pdo->prepare(
-                        'INSERT INTO questions
-                             (category_id, difficulty, question_text, option_a, option_b, option_c, option_d, correct_option, points, created_by)
-                         VALUES
-                             (:category_id, :difficulty, :question_text, :option_a, :option_b, :option_c, :option_d, :correct_option, :points, :created_by)'
-                    );
-                    $insStmt->execute([
-                        'category_id' => $categoryId,
-                        'difficulty' => $difficulty,
-                        'question_text' => $questionText,
-                        'option_a' => $optionA,
-                        'option_b' => $optionB,
-                        'option_c' => $optionC,
-                        'option_d' => $optionD,
-                        'correct_option' => $correctOption,
-                        'points' => $points,
-                        'created_by' => $currentUser['id'],
-                    ]);
-                    $successMessage = 'Новый вопрос добавлен.';
+                    $errors[] = 'Вопрос не найден.';
                 }
-            } elseif ($questionId > 0) {
-                $editQuestion = [
-                    'id' => $questionId,
-                    'category_id' => $categoryId,
-                    'difficulty' => $difficulty,
-                    'question_text' => $questionText,
-                    'option_a' => $optionA,
-                    'option_b' => $optionB,
-                    'option_c' => $optionC,
-                    'option_d' => $optionD,
-                    'correct_option' => $correctOption,
-                    'points' => $points,
+            } elseif ($postAction === 'save') {
+                $posted = [
+                    'id'             => (int)postString('question_id'),
+                    'category_id'    => (int)postString('category_id'),
+                    'difficulty'     => strtolower(postString('difficulty', 'easy')),
+                    'question_text'  => postString('question_text'),
+                    'option_a'       => postString('option_a'),
+                    'option_b'       => postString('option_b'),
+                    'option_c'       => postString('option_c'),
+                    'option_d'       => postString('option_d'),
+                    'correct_option' => strtoupper(postString('correct_option', 'A')),
+                    'points'         => (int)postString('points', '10'),
                 ];
+                $options = [$posted['option_a'], $posted['option_b'], $posted['option_c'], $posted['option_d']];
+
+                if ($posted['category_id'] <= 0) {
+                    $errors[] = 'Выберите категорию.';
+                }
+                if (!isset($difficultyLabels[$posted['difficulty']])) {
+                    $errors[] = 'Выберите корректную сложность вопроса.';
+                }
+                if (mb_strlen($posted['question_text']) < 3 || mb_strlen($posted['question_text']) > 1000) {
+                    $errors[] = 'Текст вопроса должен быть от 3 до 1000 символов.';
+                }
+                if (in_array('', $options, true)) {
+                    $errors[] = 'Заполните все 4 варианта ответа (A, B, C, D).';
+                } else {
+                    foreach ($options as $opt) {
+                        if (mb_strlen($opt) > 255) {
+                            $errors[] = 'Вариант ответа не должен превышать 255 символов.';
+                            break;
+                        }
+                    }
+                    if (count(array_unique(array_map('mb_strtolower', $options))) < 4) {
+                        $errors[] = 'Варианты ответа не должны повторяться.';
+                    }
+                }
+                if (!in_array($posted['correct_option'], ['A', 'B', 'C', 'D'], true)) {
+                    $errors[] = 'Выберите правильный вариант ответа (A, B, C или D).';
+                }
+                if ($posted['points'] < 1 || $posted['points'] > 1000) {
+                    $errors[] = 'Количество баллов должно быть от 1 до 1000.';
+                }
+
+                if (!empty($errors)) {
+                    $formQuestion = $posted;
+                } else {
+                    $params = [
+                        'category_id'    => $posted['category_id'],
+                        'difficulty'     => $posted['difficulty'],
+                        'question_text'  => $posted['question_text'],
+                        'option_a'       => $posted['option_a'],
+                        'option_b'       => $posted['option_b'],
+                        'option_c'       => $posted['option_c'],
+                        'option_d'       => $posted['option_d'],
+                        'correct_option' => $posted['correct_option'],
+                        'points'         => $posted['points'],
+                    ];
+
+                    if ($posted['id'] > 0) {
+                        $params['id'] = $posted['id'];
+                        $pdo->prepare(
+                            'UPDATE questions
+                             SET category_id = :category_id, difficulty = :difficulty, question_text = :question_text,
+                                 option_a = :option_a, option_b = :option_b, option_c = :option_c, option_d = :option_d,
+                                 correct_option = :correct_option, points = :points
+                             WHERE id = :id'
+                        )->execute($params);
+                        $successMessage = 'Вопрос успешно обновлён.';
+                    } else {
+                        $params['created_by'] = $currentUser['id'];
+                        $pdo->prepare(
+                            'INSERT INTO questions
+                                 (category_id, difficulty, question_text, option_a, option_b, option_c, option_d, correct_option, points, created_by)
+                             VALUES
+                                 (:category_id, :difficulty, :question_text, :option_a, :option_b, :option_c, :option_d, :correct_option, :points, :created_by)'
+                        )->execute($params);
+                        $successMessage = 'Новый вопрос добавлен.';
+
+                        // Для серии вопросов оставляем категорию, сложность и баллы
+                        $formQuestion = [
+                            'id' => 0, 'category_id' => $posted['category_id'], 'difficulty' => $posted['difficulty'],
+                            'question_text' => '', 'option_a' => '', 'option_b' => '', 'option_c' => '', 'option_d' => '',
+                            'correct_option' => 'A', 'points' => $posted['points'],
+                        ];
+                    }
+                }
             }
+        } catch (PDOException $ex) {
+            error_log('Moderator DB error: ' . $ex->getMessage());
+            $errors[] = $ex->getCode() === '23000'
+                ? 'Операция нарушает ограничения БД (дубликат названия или связанные данные).'
+                : 'Ошибка базы данных. Попробуйте позже.';
         }
     }
 }
 
 $categories = $pdo->query('SELECT id, name FROM categories ORDER BY name ASC')->fetchAll();
-if (empty($categories)) {
-    $pdo->exec("INSERT INTO categories (name) VALUES ('Общие вопросы')");
-    $categories = $pdo->query('SELECT id, name FROM categories ORDER BY name ASC')->fetchAll();
-}
 
-if (isset($_GET['edit_cat_id'])) {
-    $editCatId = (int)$_GET['edit_cat_id'];
+if ($formCategory === null) {
+    $editCatId = (int)($_GET['edit_cat_id'] ?? 0);
     foreach ($categories as $cItem) {
-        if ((int)$cItem['id'] === $editCatId) {
-            $editCategory = $cItem;
+        if ($editCatId > 0 && (int)$cItem['id'] === $editCatId) {
+            $formCategory = ['id' => (int)$cItem['id'], 'name' => (string)$cItem['name']];
             break;
         }
     }
 }
+$formCategory ??= ['id' => 0, 'name' => ''];
 
-if (!$editQuestion && isset($_GET['edit_id'])) {
-    $editId = (int)$_GET['edit_id'];
-    if ($editId > 0) {
-        $editStmt = $pdo->prepare('SELECT * FROM questions WHERE id = :id LIMIT 1');
-        $editStmt->execute(['id' => $editId]);
-        $found = $editStmt->fetch();
-        if ($found) {
-            $editQuestion = $found;
-        }
-    }
+if ($formQuestion === null && (int)($_GET['edit_id'] ?? 0) > 0) {
+    $editStmt = $pdo->prepare('SELECT * FROM questions WHERE id = :id LIMIT 1');
+    $editStmt->execute(['id' => (int)$_GET['edit_id']]);
+    $formQuestion = $editStmt->fetch() ?: null;
 }
+$formQuestion ??= [
+    'id' => 0, 'category_id' => $categories[0]['id'] ?? 0, 'difficulty' => 'easy',
+    'question_text' => '', 'option_a' => '', 'option_b' => '', 'option_c' => '', 'option_d' => '',
+    'correct_option' => 'A', 'points' => 10,
+];
 
-$filterCategoryId = (int)($_GET['category_id'] ?? 0);
+$formId = (int)$formQuestion['id'];
+$formCategoryId = (int)$formQuestion['category_id'];
+$formDifficulty = isset($difficultyLabels[$formQuestion['difficulty']]) ? $formQuestion['difficulty'] : 'easy';
+$formCorrect = (string)$formQuestion['correct_option'];
 
+$sql = 'SELECT q.*, c.name AS category_name
+        FROM questions q
+        JOIN categories c ON c.id = q.category_id';
+$params = [];
 if ($filterCategoryId > 0) {
-    $listStmt = $pdo->prepare(
-        'SELECT q.*, c.name AS category_name
-         FROM questions q
-         JOIN categories c ON c.id = q.category_id
-         WHERE q.category_id = :category_id
-         ORDER BY q.id DESC'
-    );
-    $listStmt->execute(['category_id' => $filterCategoryId]);
-} else {
-    $listStmt = $pdo->query(
-        'SELECT q.*, c.name AS category_name
-         FROM questions q
-         JOIN categories c ON c.id = q.category_id
-         ORDER BY q.id DESC'
-    );
+    $sql .= ' WHERE q.category_id = :category_id';
+    $params['category_id'] = $filterCategoryId;
 }
+$listStmt = $pdo->prepare($sql . ' ORDER BY q.id DESC LIMIT 300');
+$listStmt->execute($params);
 $questions = $listStmt->fetchAll();
-
-$formId = (int)($editQuestion['id'] ?? $_POST['question_id'] ?? 0);
-$formCategoryId = (int)($editQuestion['category_id'] ?? $_POST['category_id'] ?? ($categories[0]['id'] ?? 0));
-$formDifficulty = strtolower((string)($editQuestion['difficulty'] ?? $_POST['difficulty'] ?? 'easy'));
-if (!isset($difficultyLabels[$formDifficulty])) {
-    $formDifficulty = 'easy';
-}
-$formText = (string)($editQuestion['question_text'] ?? $_POST['question_text'] ?? '');
-$formOptA = (string)($editQuestion['option_a'] ?? $_POST['option_a'] ?? '');
-$formOptB = (string)($editQuestion['option_b'] ?? $_POST['option_b'] ?? '');
-$formOptC = (string)($editQuestion['option_c'] ?? $_POST['option_c'] ?? '');
-$formOptD = (string)($editQuestion['option_d'] ?? $_POST['option_d'] ?? '');
-$formCorrect = strtoupper((string)($editQuestion['correct_option'] ?? $_POST['correct_option'] ?? 'A'));
-$formPoints = (int)($editQuestion['points'] ?? $_POST['points'] ?? 10);
-
-$catFormId = (int)($editCategory['id'] ?? 0);
-$catFormName = (string)($editCategory['name'] ?? '');
 ?>
 
 <?php if ($successMessage !== ''): ?>
@@ -244,58 +233,65 @@ $catFormName = (string)($editCategory['name'] ?? '');
 <div class="card">
     <h2>Управление категориями</h2>
 
-    <form method="post" action="?mod=voprosy_moderatora" class="inline-form">
+    <form method="post" action="<?= $baseUrl ?>" class="inline-form">
         <?= csrfInput() ?>
         <input type="hidden" name="post_action" value="save_category">
-        <input type="hidden" name="category_id" value="<?= $catFormId ?>">
+        <input type="hidden" name="category_id" value="<?= (int)$formCategory['id'] ?>">
         <input type="text" name="category_name" class="input-medium" required minlength="2" maxlength="100"
-               placeholder="Название категории" value="<?= e($catFormName) ?>">
+               placeholder="Название категории" value="<?= e($formCategory['name']) ?>">
         <button type="submit" class="btn btn-primary btn-small">
-            <?= $catFormId > 0 ? 'Сохранить тему' : 'Добавить тему' ?>
+            <?= $formCategory['id'] > 0 ? 'Сохранить тему' : 'Добавить тему' ?>
         </button>
-        <?php if ($catFormId > 0): ?>
-            <a href="?mod=voprosy_moderatora" class="btn btn-small">Отмена</a>
+        <?php if ($formCategory['id'] > 0): ?>
+            <a href="<?= $baseUrl ?>" class="btn btn-small">Отмена</a>
         <?php endif; ?>
     </form>
 
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Название</th>
-                    <th>Действия</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach ($categories as $cat): ?>
+    <?php if (!empty($categories)): ?>
+        <div class="table-wrap">
+            <table>
+                <thead>
                     <tr>
-                        <td><?= (int)$cat['id'] ?></td>
-                        <td><strong><?= e($cat['name']) ?></strong></td>
-                        <td>
-                            <div class="inline-form">
-                                <a href="?mod=voprosy_moderatora&edit_cat_id=<?= (int)$cat['id'] ?>" class="btn btn-small">Изменить</a>
-                                <form method="post" action="?mod=voprosy_moderatora" onsubmit="return confirm('Удалить категорию и все вопросы в ней?');">
-                                    <?= csrfInput() ?>
-                                    <input type="hidden" name="post_action" value="delete_category">
-                                    <input type="hidden" name="category_id" value="<?= (int)$cat['id'] ?>">
-                                    <button type="submit" class="btn btn-small btn-danger">Удалить</button>
-                                </form>
-                            </div>
-                        </td>
+                        <th>ID</th>
+                        <th>Название</th>
+                        <th>Действия</th>
                     </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
+                </thead>
+                <tbody>
+                    <?php foreach ($categories as $cat): ?>
+                        <tr>
+                            <td><?= (int)$cat['id'] ?></td>
+                            <td><strong><?= e($cat['name']) ?></strong></td>
+                            <td>
+                                <div class="inline-form">
+                                    <a href="<?= $baseUrl ?>&amp;edit_cat_id=<?= (int)$cat['id'] ?>" class="btn btn-small">Изменить</a>
+                                    <form method="post" action="<?= $baseUrl ?>" onsubmit="return confirm('Удалить категорию и все вопросы в ней?');">
+                                        <?= csrfInput() ?>
+                                        <input type="hidden" name="post_action" value="delete_category">
+                                        <input type="hidden" name="category_id" value="<?= (int)$cat['id'] ?>">
+                                        <button type="submit" class="btn btn-small btn-danger">Удалить</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
 </div>
 
+<?php if (empty($categories)): ?>
+    <div class="card">
+        <p>Сначала добавьте хотя бы одну категорию, затем можно будет создавать вопросы.</p>
+    </div>
+<?php else: ?>
 <div class="card">
     <h2>Управление вопросами (модератор)</h2>
 
     <h3><?= $formId > 0 ? 'Редактировать вопрос #' . $formId : 'Добавить новый вопрос' ?></h3>
 
-    <form method="post" action="?mod=voprosy_moderatora<?= $filterCategoryId > 0 ? '&category_id=' . $filterCategoryId : '' ?>" class="form-grid">
+    <form method="post" action="<?= $baseUrl ?>" class="form-grid">
         <?= csrfInput() ?>
         <input type="hidden" name="post_action" value="save">
         <input type="hidden" name="question_id" value="<?= $formId ?>">
@@ -322,7 +318,7 @@ $catFormName = (string)($editCategory['name'] ?? '');
 
         <label>
             Баллы за правильный ответ:
-            <input type="number" name="points" min="1" max="1000" value="<?= $formPoints ?>" required>
+            <input type="number" name="points" min="1" max="1000" value="<?= (int)$formQuestion['points'] ?>" required>
         </label>
 
         <label>
@@ -336,35 +332,23 @@ $catFormName = (string)($editCategory['name'] ?? '');
 
         <label class="full-width">
             Текст вопроса:
-            <textarea name="question_text" rows="3" required placeholder="Введите текст вопроса"><?= e($formText) ?></textarea>
+            <textarea name="question_text" rows="3" required maxlength="1000" placeholder="Введите текст вопроса"><?= e((string)$formQuestion['question_text']) ?></textarea>
         </label>
 
-        <label>
-            Вариант A:
-            <input type="text" name="option_a" value="<?= e($formOptA) ?>" required>
-        </label>
-
-        <label>
-            Вариант B:
-            <input type="text" name="option_b" value="<?= e($formOptB) ?>" required>
-        </label>
-
-        <label>
-            Вариант C:
-            <input type="text" name="option_c" value="<?= e($formOptC) ?>" required>
-        </label>
-
-        <label>
-            Вариант D:
-            <input type="text" name="option_d" value="<?= e($formOptD) ?>" required>
-        </label>
+        <?php foreach (['a' => 'A', 'b' => 'B', 'c' => 'C', 'd' => 'D'] as $key => $letter): ?>
+            <label>
+                Вариант <?= $letter ?>:
+                <input type="text" name="option_<?= $key ?>" maxlength="255" required
+                       value="<?= e((string)$formQuestion['option_' . $key]) ?>">
+            </label>
+        <?php endforeach; ?>
 
         <div class="form-actions full-width">
             <button type="submit" class="btn btn-primary">
                 <?= $formId > 0 ? 'Сохранить изменения' : 'Добавить вопрос' ?>
             </button>
             <?php if ($formId > 0): ?>
-                <a href="?mod=voprosy_moderatora" class="btn btn-secondary">Отменить редактирование</a>
+                <a href="<?= $baseUrl ?>" class="btn btn-secondary">Отменить редактирование</a>
             <?php endif; ?>
         </div>
     </form>
@@ -373,7 +357,7 @@ $catFormName = (string)($editCategory['name'] ?? '');
 <div class="card">
     <div class="card-header-row">
         <h3>Список вопросов (<?= count($questions) ?>)</h3>
-        <form method="get" action="index.php" class="inline-form">
+        <form method="get" action="" class="inline-form">
             <input type="hidden" name="mod" value="voprosy_moderatora">
             <label>
                 Фильтр по категории:
@@ -407,8 +391,9 @@ $catFormName = (string)($editCategory['name'] ?? '');
                     </tr>
                 </thead>
                 <tbody>
-                    <?php foreach ($questions as $q): ?>
-                        <?php $qDiff = strtolower((string)($q['difficulty'] ?? 'easy')); ?>
+                    <?php foreach ($questions as $q):
+                        $qDiff = strtolower((string)$q['difficulty']);
+                    ?>
                         <tr>
                             <td><?= (int)$q['id'] ?></td>
                             <td><?= e($q['category_name']) ?></td>
@@ -423,8 +408,8 @@ $catFormName = (string)($editCategory['name'] ?? '');
                             <td><strong><?= e($q['correct_option']) ?></strong></td>
                             <td><?= (int)$q['points'] ?></td>
                             <td class="actions-cell">
-                                <a href="?mod=voprosy_moderatora&edit_id=<?= (int)$q['id'] ?>" class="btn btn-small">Изменить</a>
-                                <form method="post" action="?mod=voprosy_moderatora" onsubmit="return confirm('Удалить этот вопрос?');">
+                                <a href="<?= $baseUrl ?>&amp;edit_id=<?= (int)$q['id'] ?>" class="btn btn-small">Изменить</a>
+                                <form method="post" action="<?= $baseUrl ?>" onsubmit="return confirm('Удалить этот вопрос?');">
                                     <?= csrfInput() ?>
                                     <input type="hidden" name="post_action" value="delete">
                                     <input type="hidden" name="question_id" value="<?= (int)$q['id'] ?>">
@@ -438,3 +423,4 @@ $catFormName = (string)($editCategory['name'] ?? '');
         </div>
     <?php endif; ?>
 </div>
+<?php endif; ?>

@@ -6,25 +6,38 @@ if (!defined('APP_RUNNING')) {
     exit;
 }
 
-startSecureSession();
-$currentUser = currentUser();
-$pdo = getDbConnection();
-$isAdmin = ($currentUser !== null && ($currentUser['role'] ?? '') === 'admin');
-
-$errors = [];
-$successMessage = '';
-$editFeedback = null;
+if (!function_exists('postString')) {
+    function postString(string $key, string $default = ''): string
+    {
+        return isset($_POST[$key]) && is_string($_POST[$key]) ? trim($_POST[$key]) : $default;
+    }
+}
 
 if (!function_exists('prepareFeedbackCheck')) {
     function prepareFeedbackCheck(): void
     {
         $a = random_int(1, 9);
         $b = random_int(1, 9);
-        $_SESSION['feedback_captcha_answer'] = $a + $b;
+        $_SESSION['feedback_captcha_answer'] = (string)($a + $b);
         $_SESSION['feedback_captcha_question'] = "{$a} + {$b} = ?";
         $_SESSION['feedback_form_opened_at'] = time();
     }
 }
+
+startSecureSession();
+$currentUser = currentUser();
+$pdo = getDbConnection();
+$isAdmin = ($currentUser !== null && $currentUser['role'] === 'admin');
+
+$errors = [];
+$successMessage = '';
+$editFeedback = null;
+
+$form = [
+    'sender_name'  => $currentUser['username'] ?? '',
+    'sender_email' => $currentUser['email'] ?? '',
+    'message'      => '',
+];
 
 if (empty($_SESSION['feedback_captcha_question']) || !isset($_SESSION['feedback_form_opened_at'])) {
     prepareFeedbackCheck();
@@ -34,83 +47,109 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
         $errors[] = 'Ошибка проверки формы. Обновите страницу.';
     } else {
-        $postAction = (string)($_POST['post_action'] ?? 'send');
+        $postAction = postString('post_action', 'send');
 
-        if ($isAdmin && $postAction === 'delete_feedback') {
-            $msgId = (int)($_POST['feedback_id'] ?? 0);
-            if ($msgId > 0) {
-                $delStmt = $pdo->prepare('DELETE FROM feedback_messages WHERE id = :id');
-                $delStmt->execute(['id' => $msgId]);
-                $successMessage = 'Сообщение удалено.';
-            }
-        } elseif ($isAdmin && $postAction === 'update_feedback') {
-            $msgId = (int)($_POST['feedback_id'] ?? 0);
-            $editedText = trim((string)($_POST['edited_message'] ?? ''));
+        try {
+            if ($postAction === 'send') {
+                $form = [
+                    'sender_name'  => postString('sender_name', $form['sender_name']),
+                    'sender_email' => postString('sender_email', $form['sender_email']),
+                    'message'      => postString('message'),
+                ];
 
-            if ($msgId <= 0) {
-                $errors[] = 'Некорректный ID сообщения.';
-            } elseif (mb_strlen($editedText) < 5 || mb_strlen($editedText) > 2000) {
-                $errors[] = 'Текст сообщения должен содержать от 5 до 2000 символов.';
-            } else {
-                $updStmt = $pdo->prepare('UPDATE feedback_messages SET message = :message WHERE id = :id');
-                $updStmt->execute(['message' => $editedText, 'id' => $msgId]);
-                $successMessage = 'Сообщение обновлено.';
-            }
-        } else {
-            $honeypot = trim((string)($_POST['website'] ?? ''));
-            if ($honeypot !== '') {
-                $errors[] = 'Не удалось отправить сообщение. Повторите попытку.';
-            }
+                if (postString('website') !== '') {
+                    $errors[] = 'Не удалось отправить сообщение. Повторите попытку.';
+                }
 
-            $openedAt = (int)($_SESSION['feedback_form_opened_at'] ?? 0);
-            if ($openedAt <= 0 || (time() - $openedAt) < 2) {
-                $errors[] = 'Подождите пару секунд перед отправкой сообщения.';
-            }
+                $openedAt = (int)($_SESSION['feedback_form_opened_at'] ?? 0);
+                if ($openedAt <= 0 || (time() - $openedAt) < 2) {
+                    $errors[] = 'Подождите пару секунд перед отправкой сообщения.';
+                }
 
-            $lastSentAt = (int)($_SESSION['feedback_last_sent_at'] ?? 0);
-            if ($lastSentAt > 0 && (time() - $lastSentAt) < 20) {
-                $errors[] = 'Вы отправляете сообщения слишком часто. Подождите немного.';
-            }
+                $lastSentAt = (int)($_SESSION['feedback_last_sent_at'] ?? 0);
+                if ($lastSentAt > 0 && (time() - $lastSentAt) < 20) {
+                    $errors[] = 'Вы отправляете сообщения слишком часто. Подождите немного.';
+                }
 
-            $captchaInput = trim((string)($_POST['captcha_answer'] ?? ''));
-            $expectedAnswer = (string)($_SESSION['feedback_captcha_answer'] ?? '');
-            if ($captchaInput === '' || $expectedAnswer === '' || !hash_equals($expectedAnswer, $captchaInput)) {
-                $errors[] = 'Неверный ответ на проверочный пример.';
-            }
+                $expected = (string)($_SESSION['feedback_captcha_answer'] ?? '');
+                $captchaInput = postString('captcha_answer');
+                if ($captchaInput === '' || $expected === '' || !hash_equals($expected, $captchaInput)) {
+                    $errors[] = 'Неверный ответ на проверочный пример.';
+                }
 
-            $senderName = trim((string)($_POST['sender_name'] ?? ($currentUser['username'] ?? '')));
-            $senderEmail = trim((string)($_POST['sender_email'] ?? ($currentUser['email'] ?? '')));
-            $messageText = trim((string)($_POST['message'] ?? ''));
+                $nameLen = mb_strlen($form['sender_name']);
+                if ($nameLen < 2 || $nameLen > 100) {
+                    $errors[] = 'Укажите имя (от 2 до 100 символов).';
+                }
+                if (mb_strlen($form['sender_email']) > 120 || !filter_var($form['sender_email'], FILTER_VALIDATE_EMAIL)) {
+                    $errors[] = 'Введите корректный email (до 120 символов).';
+                }
+                $msgLen = mb_strlen($form['message']);
+                if ($msgLen < 5 || $msgLen > 2000) {
+                    $errors[] = 'Сообщение должно содержать от 5 до 2000 символов.';
+                }
 
-            if (mb_strlen($senderName) < 2 || mb_strlen($senderName) > 100) {
-                $errors[] = 'Укажите имя (от 2 до 100 символов).';
-            }
-            if (!filter_var($senderEmail, FILTER_VALIDATE_EMAIL)) {
-                $errors[] = 'Введите корректный email.';
-            }
-            if (mb_strlen($messageText) < 5 || mb_strlen($messageText) > 2000) {
-                $errors[] = 'Сообщение должно содержать от 5 до 2000 символов.';
-            }
+                if (empty($errors)) {
+                    $pdo->prepare(
+                        'INSERT INTO feedback_messages (user_id, sender_name, sender_email, message)
+                         VALUES (:user_id, :sender_name, :sender_email, :message)'
+                    )->execute([
+                        'user_id'      => $currentUser['id'] ?? null,
+                        'sender_name'  => $form['sender_name'],
+                        'sender_email' => $form['sender_email'],
+                        'message'      => $form['message'],
+                    ]);
 
-            if (empty($errors)) {
-                $stmt = $pdo->prepare(
-                    'INSERT INTO feedback_messages (user_id, sender_name, sender_email, message)
-                     VALUES (:user_id, :sender_name, :sender_email, :message)'
-                );
-                $stmt->execute([
-                    'user_id' => $currentUser['id'] ?? null,
-                    'sender_name' => $senderName,
-                    'sender_email' => $senderEmail,
-                    'message' => $messageText,
-                ]);
+                    $_SESSION['feedback_last_sent_at'] = time();
+                    $successMessage = 'Спасибо! Ваше сообщение отправлено.';
+                    $form['message'] = '';
+                }
 
-                $_SESSION['feedback_last_sent_at'] = time();
                 prepareFeedbackCheck();
-                $successMessage = 'Спасибо! Ваше сообщение отправлено.';
-                $_POST = [];
+            } elseif (!$isAdmin) {
+                $errors[] = 'Недостаточно прав.';
+            } elseif ($postAction === 'delete_feedback') {
+                $msgId = (int)postString('feedback_id');
+
+                if ($msgId <= 0) {
+                    $errors[] = 'Некорректный ID сообщения.';
+                } else {
+                    $delStmt = $pdo->prepare('DELETE FROM feedback_messages WHERE id = :id');
+                    $delStmt->execute(['id' => $msgId]);
+
+                    if ($delStmt->rowCount() > 0) {
+                        $successMessage = 'Сообщение удалено.';
+                    } else {
+                        $errors[] = 'Сообщение не найдено.';
+                    }
+                }
+            } elseif ($postAction === 'update_feedback') {
+                $msgId = (int)postString('feedback_id');
+                $editedText = postString('edited_message');
+                $editedLen = mb_strlen($editedText);
+
+                if ($msgId <= 0) {
+                    $errors[] = 'Некорректный ID сообщения.';
+                } elseif ($editedLen < 5 || $editedLen > 2000) {
+                    $errors[] = 'Текст сообщения должен содержать от 5 до 2000 символов.';
+                } else {
+                    $existsStmt = $pdo->prepare('SELECT 1 FROM feedback_messages WHERE id = :id LIMIT 1');
+                    $existsStmt->execute(['id' => $msgId]);
+
+                    if (!$existsStmt->fetchColumn()) {
+                        $errors[] = 'Сообщение не найдено.';
+                    } else {
+                        $pdo->prepare('UPDATE feedback_messages SET message = :message WHERE id = :id')
+                            ->execute(['message' => $editedText, 'id' => $msgId]);
+                        $successMessage = 'Сообщение обновлено.';
+                    }
+                }
             } else {
-                prepareFeedbackCheck();
+                $errors[] = 'Неизвестное действие.';
             }
+        } catch (PDOException $ex) {
+            error_log('Feedback DB error: ' . $ex->getMessage());
+            $errors[] = 'Ошибка базы данных. Попробуйте позже.';
         }
     }
 }
@@ -118,23 +157,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $messagesList = [];
 if ($isAdmin) {
     $messagesList = $pdo->query(
-        'SELECT id, user_id, sender_name, sender_email, message, created_at
+        'SELECT id, sender_name, sender_email, message, created_at
          FROM feedback_messages
-         ORDER BY id DESC'
+         ORDER BY id DESC
+         LIMIT 200'
     )->fetchAll();
 
-    if (isset($_GET['edit_fb_id'])) {
-        $editFbId = (int)$_GET['edit_fb_id'];
-        foreach ($messagesList as $mItem) {
-            if ((int)$mItem['id'] === $editFbId) {
-                $editFeedback = $mItem;
-                break;
-            }
-        }
+    $editFbId = (int)($_GET['edit_fb_id'] ?? 0);
+    if ($editFbId > 0) {
+        $editStmt = $pdo->prepare('SELECT id, sender_name, message FROM feedback_messages WHERE id = :id LIMIT 1');
+        $editStmt->execute(['id' => $editFbId]);
+        $editFeedback = $editStmt->fetch() ?: null;
     }
 }
 
-$captchaQuestion = (string)($_SESSION['feedback_captcha_question'] ?? '2 + 2 = ?');
+$captchaQuestion = (string)($_SESSION['feedback_captcha_question'] ?? '');
 ?>
 
 <div class="card">
@@ -168,32 +205,28 @@ $captchaQuestion = (string)($_SESSION['feedback_captcha_question'] ?? '2 + 2 = ?
 
         <label>
             Ваше имя:
-            <input type="text" name="sender_name" required maxlength="100"
-                   value="<?= e($_POST['sender_name'] ?? ($currentUser['username'] ?? '')) ?>">
+            <input type="text" name="sender_name" required maxlength="100" value="<?= e($form['sender_name']) ?>">
         </label>
 
         <label>
             Ваш Email:
-            <input type="email" name="sender_email" required maxlength="120"
-                   value="<?= e($_POST['sender_email'] ?? ($currentUser['email'] ?? '')) ?>">
+            <input type="email" name="sender_email" required maxlength="120" value="<?= e($form['sender_email']) ?>">
         </label>
 
         <label class="full-width">
             Сообщение:
             <textarea name="message" rows="4" required maxlength="2000"
-                      placeholder="Опишите ваш вопрос или предложение"><?= e($_POST['message'] ?? '') ?></textarea>
+                      placeholder="Опишите ваш вопрос или предложение"><?= e($form['message']) ?></textarea>
         </label>
 
-        <div class="card-header-row full-width">
-            <div class="inline-form">
+        <div class="feedback-footer-row full-width">
+            <div class="feedback-captcha-box">
                 <span class="hint">Проверка:</span>
                 <span class="score-badge"><?= e($captchaQuestion) ?></span>
                 <input type="number" name="captcha_answer" class="input-small" required placeholder="Ответ">
             </div>
 
-            <button type="submit" class="btn btn-primary btn-small">
-                Отправить сообщение
-            </button>
+            <button type="submit" class="btn btn-primary feedback-submit-btn">Отправить сообщение</button>
         </div>
     </form>
 </div>
@@ -245,7 +278,7 @@ $captchaQuestion = (string)($_SESSION['feedback_captcha_question'] ?? '2 + 2 = ?
                                 <td><?= e($msg['created_at']) ?></td>
                                 <td>
                                     <div class="actions-cell">
-                                        <a href="?mod=obratnaya_svyaz&edit_fb_id=<?= (int)$msg['id'] ?>" class="btn btn-small">Изменить</a>
+                                        <a href="?mod=obratnaya_svyaz&amp;edit_fb_id=<?= (int)$msg['id'] ?>" class="btn btn-small">Изменить</a>
                                         <form method="post" action="?mod=obratnaya_svyaz" onsubmit="return confirm('Удалить это сообщение?');">
                                             <?= csrfInput() ?>
                                             <input type="hidden" name="post_action" value="delete_feedback">

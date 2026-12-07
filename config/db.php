@@ -1,9 +1,19 @@
 <?php
 declare(strict_types=1);
 
-ini_set('display_errors', '1');
-ini_set('display_startup_errors', '1');
+$isLocal = PHP_SAPI === 'cli'
+    || in_array($_SERVER['SERVER_NAME'] ?? 'localhost', ['localhost', '127.0.0.1', '::1'], true);
+
+ini_set('display_errors', $isLocal ? '1' : '0');
+ini_set('display_startup_errors', $isLocal ? '1' : '0');
+ini_set('log_errors', '1');
 error_reporting(E_ALL);
+
+// Необязательный локальный конфиг (добавь в .gitignore)
+$localConfig = __DIR__ . '/local.php';
+if (is_file($localConfig)) {
+    require_once $localConfig;
+}
 
 if (!defined('DB_HOST')) {
     define('DB_HOST', '127.0.0.1');
@@ -30,11 +40,18 @@ if (!function_exists('getDbConnection')) {
         }
 
         $dsn = 'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=' . DB_CHARSET;
-        $pdo = new PDO($dsn, DB_USER, DB_PASS, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => false,
-        ]);
+
+        try {
+            $pdo = new PDO($dsn, DB_USER, DB_PASS, [
+                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES   => false,
+            ]);
+        } catch (PDOException $ex) {
+            error_log('DB connection failed: ' . $ex->getMessage());
+            http_response_code(500);
+            exit('Ошибка подключения к базе данных.' . ($GLOBALS['isLocal'] ? ' ' . e($ex->getMessage()) : ''));
+        }
 
         return $pdo;
     }

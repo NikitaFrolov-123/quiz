@@ -6,29 +6,55 @@ define('APP_RUNNING', true);
 require_once dirname(__DIR__) . '/config/db.php';
 require_once dirname(__DIR__) . '/config/auth.php';
 
+const ASSETS_URL = '/quiz_rating/public/oformlenie/';
+
+function assetUrl(string $file): string
+{
+    $path = __DIR__ . '/oformlenie/' . $file;
+    return ASSETS_URL . $file . '?v=' . (is_file($path) ? filemtime($path) : 1);
+}
+
 $currentUser = currentUser();
-$mod = (string)($_GET['mod'] ?? 'igra_viktorina');
+$mod = is_string($_GET['mod'] ?? null) ? $_GET['mod'] : 'igra_viktorina';
 
 if ($mod === 'kartinki_i_fony') {
     $mod = 'profil';
 }
 
+$modulesDir = dirname(__DIR__) . '/modules/';
 $modulesMap = [
-    'vhod_registraciya'  => dirname(__DIR__) . '/modules/vhod_registraciya/index.php',
-    'igra_viktorina'     => dirname(__DIR__) . '/modules/igra_viktorina/index.php',
-    'voprosy_moderatora' => dirname(__DIR__) . '/modules/voprosy_moderatora/index.php',
-    'reyting_i_bany'     => dirname(__DIR__) . '/modules/reyting_i_bany/index.php',
-    'profil'             => dirname(__DIR__) . '/modules/profil/index.php',
-    'obratnaya_svyaz'    => dirname(__DIR__) . '/modules/obratnaya_svyaz/index.php',
+    'vhod_registraciya'  => $modulesDir . 'vhod_registraciya/index.php',
+    'igra_viktorina'     => $modulesDir . 'igra_viktorina/index.php',
+    'voprosy_moderatora' => $modulesDir . 'voprosy_moderatora/index.php',
+    'reyting_i_bany'     => $modulesDir . 'reyting_i_bany/index.php',
+    'profil'             => $modulesDir . 'profil/index.php',
+    'obratnaya_svyaz'    => $modulesDir . 'obratnaya_svyaz/index.php',
 ];
 
-if ($currentUser === null && !in_array($mod, ['vhod_registraciya', 'reyting_i_bany', 'obratnaya_svyaz'], true)) {
+$guestAllowedModules = ['igra_viktorina', 'vhod_registraciya', 'reyting_i_bany', 'obratnaya_svyaz'];
+$moduleRoles = ['voprosy_moderatora' => ['moderator', 'admin']];
+
+if (!isset($modulesMap[$mod]) || !is_file($modulesMap[$mod])) {
+    $mod = 'igra_viktorina';
+}
+
+if ($currentUser === null && !in_array($mod, $guestAllowedModules, true)) {
     $mod = 'vhod_registraciya';
 }
 
-if (!isset($modulesMap[$mod]) || !is_file($modulesMap[$mod])) {
-    $mod = 'reyting_i_bany';
+if ($currentUser !== null && isset($moduleRoles[$mod])
+    && !in_array($currentUser['role'], $moduleRoles[$mod], true)) {
+    http_response_code(403);
+    exit('Доступ запрещён: недостаточно прав.');
 }
+
+// Модуль рендерится до вывода шапки: так работают header('Location') внутри модулей,
+// а шапка показывает актуальные данные пользователя (XP, роль, бан).
+ob_start();
+require $modulesMap[$mod];
+$moduleHtml = (string)ob_get_clean();
+
+$currentUser = currentUser();
 
 $userWarningText = '';
 if ($currentUser !== null) {
@@ -36,17 +62,27 @@ if ($currentUser !== null) {
         $wStmt = getDbConnection()->prepare(
             'SELECT warning_count, warning_message FROM users WHERE id = :id LIMIT 1'
         );
-        $wStmt->execute(['id' => (int)$currentUser['id']]);
+        $wStmt->execute(['id' => $currentUser['id']]);
         $wRow = $wStmt->fetch();
         if ($wRow && ((int)($wRow['warning_count'] ?? 0) > 0 || !empty($wRow['warning_message']))) {
             $userWarningText = !empty($wRow['warning_message'])
                 ? (string)$wRow['warning_message']
                 : 'Администратор сбросил ваш прогресс. При следующем нарушении аккаунт будет заблокирован.';
         }
-    } catch (Throwable $e) {
-        $userWarningText = '';
+    } catch (Throwable $ex) {
+        error_log('Warning query failed: ' . $ex->getMessage());
     }
 }
+
+$isStaff = $currentUser !== null && in_array($currentUser['role'], ['moderator', 'admin'], true);
+
+$navItems = [
+    ['igra_viktorina',     'Играть',          true],
+    ['reyting_i_bany',     'Рейтинг',         true],
+    ['voprosy_moderatora', 'Вопросы',         $isStaff],
+    ['profil',             'Профиль',         $currentUser !== null],
+    ['obratnaya_svyaz',    'Обратная связь',  true],
+];
 ?>
 <!DOCTYPE html>
 <html lang="ru">
@@ -54,26 +90,19 @@ if ($currentUser !== null) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Викторина с рейтингом</title>
-    <link rel="stylesheet" href="/quiz_rating/public/oformlenie/style.css?v=10">
+    <link rel="stylesheet" href="<?= e(assetUrl('style.css')) ?>">
 </head>
 <body>
 <header class="topbar">
     <div class="container topbar-inner">
-        <a href="?mod=reyting_i_bany" class="brand">Викторина</a>
+        <a href="?mod=igra_viktorina" class="brand">Викторина</a>
 
         <nav class="nav-links" aria-label="Основная навигация">
-            <a href="?mod=igra_viktorina" class="<?= $mod === 'igra_viktorina' ? 'active' : '' ?>">Играть</a>
-            <a href="?mod=reyting_i_bany" class="<?= $mod === 'reyting_i_bany' ? 'active' : '' ?>">Рейтинг</a>
-
-            <?php if ($currentUser !== null && in_array($currentUser['role'], ['moderator', 'admin'], true)): ?>
-                <a href="?mod=voprosy_moderatora" class="<?= $mod === 'voprosy_moderatora' ? 'active' : '' ?>">Вопросы</a>
-            <?php endif; ?>
-
-            <?php if ($currentUser !== null): ?>
-                <a href="?mod=profil" class="<?= $mod === 'profil' ? 'active' : '' ?>">Профиль</a>
-            <?php endif; ?>
-
-            <a href="?mod=obratnaya_svyaz" class="<?= $mod === 'obratnaya_svyaz' ? 'active' : '' ?>">Обратная связь</a>
+            <?php foreach ($navItems as [$navMod, $navLabel, $navVisible]): ?>
+                <?php if ($navVisible): ?>
+                    <a href="?mod=<?= $navMod ?>"<?= $mod === $navMod ? ' class="active"' : '' ?>><?= $navLabel ?></a>
+                <?php endif; ?>
+            <?php endforeach; ?>
         </nav>
 
         <div class="user-panel">
@@ -83,12 +112,12 @@ if ($currentUser !== null) {
                 <?php endif; ?>
                 <span class="user-info">
                     <strong><?= e($currentUser['username']) ?></strong>
-                    <small><?= e($currentUser['role']) ?> · <?= (int)$currentUser['score'] ?> XP</small>
+                    <small><?= e($currentUser['role']) ?> · <?= $currentUser['score'] ?> XP</small>
                 </span>
-                <a href="?mod=vhod_registraciya&action=logout" class="btn btn-small btn-secondary">Выйти</a>
+                <a href="?mod=vhod_registraciya&amp;action=logout" class="btn btn-small btn-secondary">Выйти</a>
             <?php else: ?>
-                <a href="?mod=vhod_registraciya&action=login" class="btn btn-small btn-primary">Войти</a>
-                <a href="?mod=vhod_registraciya&action=register" class="btn btn-small btn-secondary">Регистрация</a>
+                <a href="?mod=vhod_registraciya&amp;action=login" class="btn btn-small btn-primary">Войти</a>
+                <a href="?mod=vhod_registraciya&amp;action=register" class="btn btn-small btn-secondary">Регистрация</a>
             <?php endif; ?>
         </div>
 
@@ -105,7 +134,7 @@ if ($currentUser !== null) {
 </header>
 
 <main class="container main-content">
-    <?php if ($currentUser !== null && (int)$currentUser['is_banned'] === 1): ?>
+    <?php if ($currentUser !== null && $currentUser['is_banned'] === 1): ?>
         <div class="alert alert-error">
             <strong>Ваш аккаунт заблокирован.</strong>
             <?php if (!empty($currentUser['ban_reason'])): ?>
@@ -120,7 +149,7 @@ if ($currentUser !== null) {
         </div>
     <?php endif; ?>
 
-    <?php require $modulesMap[$mod]; ?>
+    <?= $moduleHtml ?>
 </main>
 
 <footer class="footer">
@@ -140,7 +169,7 @@ if ($currentUser !== null) {
                 <?php if ($currentUser !== null): ?>
                     <a href="?mod=profil">Профиль</a>
                 <?php else: ?>
-                    <a href="?mod=vhod_registraciya&action=login">Войти</a>
+                    <a href="?mod=vhod_registraciya&amp;action=login">Войти</a>
                 <?php endif; ?>
                 <a href="?mod=obratnaya_svyaz">Обратная связь</a>
             </div>
@@ -155,6 +184,6 @@ if ($currentUser !== null) {
     </div>
 </footer>
 
-<script src="/quiz_rating/public/oformlenie/app.js?v=10"></script>
+<script src="<?= e(assetUrl('app.js')) ?>"></script>
 </body>
 </html>

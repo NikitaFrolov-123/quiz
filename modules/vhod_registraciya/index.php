@@ -6,151 +6,159 @@ if (!defined('APP_RUNNING')) {
     exit;
 }
 
+const AFTER_LOGIN_URL = '/quiz_rating/public/index.php?mod=igra_viktorina';
+const LOGIN_MAX_FAILS = 5;
+const LOGIN_LOCK_SECONDS = 300;
+
+if (!function_exists('postString')) {
+    function postString(string $key, string $default = ''): string
+    {
+        return isset($_POST[$key]) && is_string($_POST[$key]) ? trim($_POST[$key]) : $default;
+    }
+}
+
+if (!function_exists('postRaw')) {
+    function postRaw(string $key): string
+    {
+        return isset($_POST[$key]) && is_string($_POST[$key]) ? $_POST[$key] : '';
+    }
+}
+
 startSecureSession();
 $pdo = getDbConnection();
 
-if (!function_exists('completeUserLogin')) {
-    function completeUserLogin(int $userId): void
-    {
-        if (function_exists('loginUserById')) {
-            loginUserById($userId);
-            return;
-        }
-        if (function_exists('loginUser')) {
-            loginUser($userId);
-            return;
-        }
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_regenerate_id(true);
-        }
-        $_SESSION['user_id'] = $userId;
-    }
-}
-
-if (!function_exists('completeUserLogout')) {
-    function completeUserLogout(): void
-    {
-        if (function_exists('logoutUser')) {
-            logoutUser();
-            return;
-        }
-        $_SESSION = [];
-        if (ini_get('session.use_cookies')) {
-            $params = session_get_cookie_params();
-            setcookie(
-                session_name(),
-                '',
-                time() - 42000,
-                $params['path'],
-                $params['domain'],
-                (bool)$params['secure'],
-                (bool)$params['httponly']
-            );
-        }
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_destroy();
-        }
-    }
-}
-
-$action = (string)($_GET['action'] ?? 'login');
+$action = is_string($_GET['action'] ?? null) ? $_GET['action'] : 'login';
 if (!in_array($action, ['login', 'register', 'logout'], true)) {
     $action = 'login';
 }
 
 if ($action === 'logout') {
-    completeUserLogout();
-    header('Location: /quiz_rating/public/index.php?mod=vhod_registraciya&action=login');
+    logoutUser();
+    header('Location: ' . LOGIN_URL);
     exit;
 }
 
 if (currentUser() !== null) {
-    header('Location: /quiz_rating/public/index.php?mod=igra_viktorina');
+    header('Location: ' . AFTER_LOGIN_URL);
     exit;
 }
 
 $errors = [];
-$successMessage = '';
+$formUsername = '';
+$formEmail = '';
+$formLogin = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
         $errors[] = 'Ошибка проверки формы. Обновите страницу.';
-    } else {
-        $formType = (string)($_POST['form_type'] ?? 'login');
+    } elseif (postString('form_type', 'login') === 'register') {
+        $action = 'register';
+        $formUsername = postString('username');
+        $formEmail = mb_strtolower(postString('email'));
+        $password = postRaw('password');
+        $passwordConfirm = postRaw('password_confirm');
 
-        if ($formType === 'register') {
-            $action = 'register';
-            $username = trim((string)($_POST['username'] ?? ''));
-            $email = trim((string)($_POST['email'] ?? ''));
-            $password = (string)($_POST['password'] ?? '');
-            $passwordConfirm = (string)($_POST['password_confirm'] ?? '');
+        if (!preg_match('/^[a-zA-Z0-9_а-яА-ЯёЁ-]{3,50}$/u', $formUsername)) {
+            $errors[] = 'Логин: 3–50 символов (буквы, цифры, дефис и нижнее подчёркивание).';
+        }
+        if (!filter_var($formEmail, FILTER_VALIDATE_EMAIL) || mb_strlen($formEmail) > 120) {
+            $errors[] = 'Введите корректный email.';
+        }
+        if (mb_strlen($password) < 6 || strlen($password) > 72) {
+            $errors[] = 'Пароль должен быть от 6 до 72 символов.';
+        }
+        if ($password !== $passwordConfirm) {
+            $errors[] = 'Пароли не совпадают.';
+        }
 
-            if (!preg_match('/^[a-zA-Z0-9_]{3,30}$/', $username)) {
-                $errors[] = 'Логин должен содержать от 3 до 30 символов (латинские буквы, цифры и подчёркивание).';
-            }
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $errors[] = 'Введите корректный email.';
-            }
-            if (mb_strlen($password) < 6) {
-                $errors[] = 'Пароль должен быть не короче 6 символов.';
-            }
-            if ($password !== $passwordConfirm) {
-                $errors[] = 'Пароли не совпадают.';
-            }
-
-            if (empty($errors)) {
+        if (empty($errors)) {
+            try {
                 $checkStmt = $pdo->prepare(
-                    'SELECT id FROM users WHERE username = :username OR email = :email LIMIT 1'
+                    'SELECT username, email FROM users WHERE username = :username OR email = :email'
                 );
-                $checkStmt->execute([
-                    'username' => $username,
-                    'email' => $email,
-                ]);
+                $checkStmt->execute(['username' => $formUsername, 'email' => $formEmail]);
+                foreach ($checkStmt->fetchAll() as $row) {
+                    if (strcasecmp($row['username'], $formUsername) === 0) {
+                        $errors[] = 'Этот логин уже занят.';
+                    }
+                    if (strcasecmp($row['email'], $formEmail) === 0) {
+                        $errors[] = 'Этот email уже зарегистрирован.';
+                    }
+                }
 
-                if ($checkStmt->fetch()) {
-                    $errors[] = 'Пользователь с таким логином или email уже существует.';
-                } else {
-                    $hash = password_hash($password, PASSWORD_DEFAULT);
+                if (empty($errors)) {
                     $insStmt = $pdo->prepare(
-                        'INSERT INTO users (username, email, password_hash, role, score, is_banned)
-                         VALUES (:username, :email, :password_hash, \'player\', 0, 0)'
+                        "INSERT INTO users (username, email, password_hash, role, score, is_banned)
+                         VALUES (:username, :email, :password_hash, 'player', 0, 0)"
                     );
                     $insStmt->execute([
-                        'username' => $username,
-                        'email' => $email,
-                        'password_hash' => $hash,
+                        'username'      => $formUsername,
+                        'email'         => $formEmail,
+                        'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                     ]);
 
-                    $newUserId = (int)$pdo->lastInsertId();
-                    completeUserLogin($newUserId);
-                    header('Location: /quiz_rating/public/index.php?mod=igra_viktorina');
+                    loginUser((int)$pdo->lastInsertId());
+                    header('Location: ' . AFTER_LOGIN_URL);
                     exit;
                 }
+            } catch (PDOException $ex) {
+                if ($ex->getCode() === '23000') {
+                    $errors[] = 'Пользователь с таким логином или email уже существует.';
+                } else {
+                    error_log('Register DB error: ' . $ex->getMessage());
+                    $errors[] = 'Ошибка базы данных. Попробуйте позже.';
+                }
             }
-        } else {
-            $action = 'login';
-            $loginValue = trim((string)($_POST['login'] ?? ''));
-            $password = (string)($_POST['password'] ?? '');
+        }
+    } else {
+        $action = 'login';
+        $formLogin = postString('login');
+        $password = postRaw('password');
 
-            if ($loginValue === '' || $password === '') {
-                $errors[] = 'Введите логин или email и пароль.';
-            } else {
+        $lockedFor = max(0, (int)($_SESSION['login_locked_until'] ?? 0) - time());
+
+        if ($lockedFor > 0) {
+            $errors[] = 'Слишком много неудачных попыток. Повторите через ' . (int)ceil($lockedFor / 60) . ' мин.';
+        } elseif ($formLogin === '' || $password === '') {
+            $errors[] = 'Введите логин или email и пароль.';
+        } else {
+            try {
                 $stmt = $pdo->prepare(
                     'SELECT id, password_hash FROM users WHERE username = :u OR email = :e LIMIT 1'
                 );
-                $stmt->execute([
-                    'u' => $loginValue,
-                    'e' => $loginValue,
-                ]);
+                $stmt->execute(['u' => $formLogin, 'e' => $formLogin]);
                 $userRow = $stmt->fetch();
 
-                if (!$userRow || !password_verify($password, (string)$userRow['password_hash'])) {
+                if ($userRow) {
+                    $passwordOk = password_verify($password, (string)$userRow['password_hash']);
+                } else {
+                    // Фиктивная проверка, чтобы время ответа не выдавало отсутствие пользователя
+                    password_verify($password, password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT));
+                    $passwordOk = false;
+                }
+
+                if (!$passwordOk) {
+                    $fails = (int)($_SESSION['login_fails'] ?? 0) + 1;
+                    if ($fails >= LOGIN_MAX_FAILS) {
+                        $_SESSION['login_locked_until'] = time() + LOGIN_LOCK_SECONDS;
+                        $fails = 0;
+                    }
+                    $_SESSION['login_fails'] = $fails;
                     $errors[] = 'Неверный логин/email или пароль.';
                 } else {
-                    completeUserLogin((int)$userRow['id']);
-                    header('Location: /quiz_rating/public/index.php?mod=igra_viktorina');
+                    if (password_needs_rehash((string)$userRow['password_hash'], PASSWORD_DEFAULT)) {
+                        $pdo->prepare('UPDATE users SET password_hash = :h WHERE id = :id')
+                            ->execute(['h' => password_hash($password, PASSWORD_DEFAULT), 'id' => $userRow['id']]);
+                    }
+
+                    unset($_SESSION['login_fails'], $_SESSION['login_locked_until']);
+                    loginUser((int)$userRow['id']);
+                    header('Location: ' . AFTER_LOGIN_URL);
                     exit;
                 }
+            } catch (PDOException $ex) {
+                error_log('Login DB error: ' . $ex->getMessage());
+                $errors[] = 'Ошибка базы данных. Попробуйте позже.';
             }
         }
     }
@@ -159,13 +167,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <div class="card">
     <div class="tabs">
-        <a href="?mod=vhod_registraciya&action=login" class="tab <?= $action === 'login' ? 'active' : '' ?>">Вход</a>
-        <a href="?mod=vhod_registraciya&action=register" class="tab <?= $action === 'register' ? 'active' : '' ?>">Регистрация</a>
+        <a href="?mod=vhod_registraciya&amp;action=login" class="tab <?= $action === 'login' ? 'active' : '' ?>">Вход</a>
+        <a href="?mod=vhod_registraciya&amp;action=register" class="tab <?= $action === 'register' ? 'active' : '' ?>">Регистрация</a>
     </div>
-
-    <?php if ($successMessage !== ''): ?>
-        <div class="alert alert-success"><?= e($successMessage) ?></div>
-    <?php endif; ?>
 
     <?php if (!empty($errors)): ?>
         <div class="alert alert-error">
@@ -179,33 +183,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <?php if ($action === 'register'): ?>
         <h2>Регистрация</h2>
-        <p class="hint">Создайте аккаунт, чтобы сохранять прогресс, зарабатывать XP и участвовать в рейтинге.</p>
 
-        <form method="post" action="?mod=vhod_registraciya&action=register" class="form-grid">
+        <form method="post" action="?mod=vhod_registraciya&amp;action=register" class="form-grid">
             <?= csrfInput() ?>
             <input type="hidden" name="form_type" value="register">
 
             <label>
                 Логин:
-                <input type="text" name="username" required maxlength="30" autocomplete="username"
-                       value="<?= e($_POST['username'] ?? '') ?>" placeholder="Например, player_01">
+                <input type="text" name="username" required minlength="3" maxlength="50" autocomplete="username"
+                       value="<?= e($formUsername) ?>" placeholder="Например, player_01">
             </label>
 
             <label>
                 Email:
                 <input type="email" name="email" required maxlength="120" autocomplete="email"
-                       value="<?= e($_POST['email'] ?? '') ?>" placeholder="name@example.com">
+                       value="<?= e($formEmail) ?>" placeholder="name@example.com">
             </label>
 
             <label>
                 Пароль:
-                <input type="password" name="password" required minlength="6" autocomplete="new-password"
+                <input type="password" name="password" required minlength="6" maxlength="72" autocomplete="new-password"
                        placeholder="Минимум 6 символов">
             </label>
 
             <label>
                 Повторите пароль:
-                <input type="password" name="password_confirm" required minlength="6" autocomplete="new-password"
+                <input type="password" name="password_confirm" required minlength="6" maxlength="72" autocomplete="new-password"
                        placeholder="Повторите пароль">
             </label>
 
@@ -217,14 +220,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <h2>Вход в аккаунт</h2>
         <p class="hint">Войдите, чтобы продолжить викторину и открыть свой профиль.</p>
 
-        <form method="post" action="?mod=vhod_registraciya&action=login" class="form-grid">
+        <form method="post" action="?mod=vhod_registraciya&amp;action=login" class="form-grid">
             <?= csrfInput() ?>
             <input type="hidden" name="form_type" value="login">
 
             <label>
                 Логин или Email:
-                <input type="text" name="login" required autocomplete="username"
-                       value="<?= e($_POST['login'] ?? '') ?>">
+                <input type="text" name="login" required autocomplete="username" value="<?= e($formLogin) ?>">
             </label>
 
             <label>
