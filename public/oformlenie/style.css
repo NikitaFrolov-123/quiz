@@ -125,6 +125,10 @@ button:focus-visible,
     color: var(--duo-blue-dark);
 }
 
+.nav-auth {
+    display: none;
+}
+
 .user-panel {
     display: flex;
     align-items: center;
@@ -982,6 +986,19 @@ img.avatar-preview {
         font-size: 13px;
         border-radius: 12px;
         background: var(--duo-surface);
+    }
+
+    .nav-auth {
+        display: block;
+    }
+
+    .nav-links a.nav-auth-primary {
+        background: var(--duo-green);
+        color: #f4f7f3;
+    }
+
+    .user-actions-desktop {
+        display: none;
     }
 
     .brand::before {

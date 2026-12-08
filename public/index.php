@@ -101,6 +101,13 @@ $navItems = [
                     <a href="?mod=<?= $navMod ?>"<?= $mod === $navMod ? ' class="active"' : '' ?>><?= $navLabel ?></a>
                 <?php endif; ?>
             <?php endforeach; ?>
+
+            <?php if ($currentUser !== null): ?>
+                <a href="?mod=vhod_registraciya&amp;action=logout" class="nav-auth">Выйти</a>
+            <?php else: ?>
+                <a href="?mod=vhod_registraciya&amp;action=login" class="nav-auth nav-auth-primary">Войти</a>
+                <a href="?mod=vhod_registraciya&amp;action=register" class="nav-auth">Регистрация</a>
+            <?php endif; ?>
         </nav>
 
         <div class="user-panel">
@@ -112,10 +119,10 @@ $navItems = [
                     <strong><?= e($currentUser['username']) ?></strong>
                     <small><?= e($currentUser['role']) ?> · <?= $currentUser['score'] ?> XP</small>
                 </span>
-                <a href="?mod=vhod_registraciya&amp;action=logout" class="btn btn-small btn-secondary">Выйти</a>
+                <a href="?mod=vhod_registraciya&amp;action=logout" class="btn btn-small btn-secondary user-actions-desktop">Выйти</a>
             <?php else: ?>
-                <a href="?mod=vhod_registraciya&amp;action=login" class="btn btn-small btn-primary">Войти</a>
-                <a href="?mod=vhod_registraciya&amp;action=register" class="btn btn-small btn-secondary">Регистрация</a>
+                <a href="?mod=vhod_registraciya&amp;action=login" class="btn btn-small btn-primary user-actions-desktop">Войти</a>
+                <a href="?mod=vhod_registraciya&amp;action=register" class="btn btn-small btn-secondary user-actions-desktop">Регистрация</a>
             <?php endif; ?>
         </div>
 
