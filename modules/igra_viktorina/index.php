@@ -106,7 +106,6 @@ if (!function_exists('quizResetAttempts')) {
 }
 
 if (!function_exists('quizSubmitAnswer')) {
-    /** @return array{type:string,text:string} */
     function quizSubmitAnswer(PDO $pdo, int $userId, int $questionId, string $displayedLetter): array
     {
         startSecureSession();

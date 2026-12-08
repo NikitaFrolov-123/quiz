@@ -55,8 +55,6 @@ button:focus-visible,
     padding: 0 18px;
 }
 
-/* ---------- Шапка ---------- */
-
 .topbar {
     background: var(--duo-bg);
     border-bottom: 2px solid var(--duo-border);
@@ -189,8 +187,6 @@ button:focus-visible,
     transform: translateY(-7.5px) rotate(-45deg);
 }
 
-/* ---------- Каркас и карточки ---------- */
-
 .main-content {
     padding: 28px 18px 56px;
     min-height: 74vh;
@@ -268,8 +264,6 @@ button:focus-visible,
     color: var(--duo-blue-dark);
 }
 
-/* ---------- Формы ---------- */
-
 .form-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -329,8 +323,6 @@ textarea:focus {
     background: var(--duo-bg);
 }
 
-/* ---------- Кнопки ---------- */
-
 .btn {
     --btn-bg: #d8dce2;
     --btn-fg: var(--duo-ink);
@@ -387,8 +379,6 @@ textarea:focus {
     white-space: nowrap;
 }
 
-/* ---------- Уведомления ---------- */
-
 .alert {
     padding: 14px 18px;
     border-radius: 14px;
@@ -414,8 +404,6 @@ textarea:focus {
     margin: 0;
     padding-left: 20px;
 }
-
-/* ---------- Таблицы ---------- */
 
 .table-wrap {
     width: 100%;
@@ -482,8 +470,6 @@ th {
     width: 165px;
     max-width: 100%;
 }
-
-/* ---------- Викторина ---------- */
 
 .options-list {
     display: flex;
@@ -692,8 +678,6 @@ th {
     transition: width 0.25s ease;
 }
 
-/* ---------- Пользователи, аватары, админка ---------- */
-
 .user-cell {
     display: flex;
     align-items: center;
@@ -829,8 +813,6 @@ img.avatar-preview {
     font-weight: 600;
 }
 
-/* ---------- Подвал ---------- */
-
 .footer {
     background: var(--duo-bg);
     border-top: 2px solid var(--duo-border);
@@ -888,8 +870,6 @@ img.avatar-preview {
     color: var(--duo-blue-dark);
     text-decoration: underline;
 }
-
-/* ---------- Адаптив ---------- */
 
 @media (max-width: 1200px) {
     .container {
