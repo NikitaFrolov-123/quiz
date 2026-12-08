@@ -100,7 +100,6 @@ $users = $pdo->query(
      LIMIT 500'
 )->fetchAll();
 
-// Места: при равных очках место одинаковое (1, 2, 2, 4)
 $places = [];
 $prevScore = null;
 $prevPlace = 0;

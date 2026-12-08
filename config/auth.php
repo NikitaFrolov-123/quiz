@@ -40,7 +40,7 @@ if (!function_exists('logoutUser')) {
     {
         startSecureSession();
         $_SESSION = [];
-        currentUser(true); // сброс кэша, пока сессия ещё активна
+        currentUser(true); 
 
         if (ini_get('session.use_cookies')) {
             $p = session_get_cookie_params();

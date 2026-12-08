@@ -48,8 +48,6 @@ if ($currentUser !== null && isset($moduleRoles[$mod])
     exit('Доступ запрещён: недостаточно прав.');
 }
 
-// Модуль рендерится до вывода шапки: так работают header('Location') внутри модулей,
-// а шапка показывает актуальные данные пользователя (XP, роль, бан).
 ob_start();
 require $modulesMap[$mod];
 $moduleHtml = (string)ob_get_clean();

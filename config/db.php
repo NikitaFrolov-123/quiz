@@ -9,7 +9,6 @@ ini_set('display_startup_errors', $isLocal ? '1' : '0');
 ini_set('log_errors', '1');
 error_reporting(E_ALL);
 
-// Необязательный локальный конфиг (добавь в .gitignore)
 $localConfig = __DIR__ . '/local.php';
 if (is_file($localConfig)) {
     require_once $localConfig;

@@ -18,7 +18,6 @@ if (!function_exists('postString')) {
 }
 
 if (!function_exists('postRaw')) {
-    /** Значение без trim (для паролей) */
     function postRaw(string $key): string
     {
         return isset($_POST[$key]) && is_string($_POST[$key]) ? $_POST[$key] : '';
@@ -33,7 +32,6 @@ if (!function_exists('avatarDir')) {
 }
 
 if (!function_exists('saveProfileAvatar')) {
-    /** Возвращает имя сохранённого файла */
     function saveProfileAvatar(array $file): string
     {
         if (!isset($file['error']) || is_array($file['error'])) {

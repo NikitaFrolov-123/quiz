@@ -132,7 +132,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($userRow) {
                     $passwordOk = password_verify($password, (string)$userRow['password_hash']);
                 } else {
-                    // Фиктивная проверка, чтобы время ответа не выдавало отсутствие пользователя
                     password_verify($password, password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT));
                     $passwordOk = false;
                 }

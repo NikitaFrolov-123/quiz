@@ -156,7 +156,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         )->execute($params);
                         $successMessage = 'Новый вопрос добавлен.';
 
-                        // Для серии вопросов оставляем категорию, сложность и баллы
                         $formQuestion = [
                             'id' => 0, 'category_id' => $posted['category_id'], 'difficulty' => $posted['difficulty'],
                             'question_text' => '', 'option_a' => '', 'option_b' => '', 'option_c' => '', 'option_d' => '',
