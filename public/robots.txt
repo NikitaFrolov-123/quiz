@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /*?mod=profil
+Disallow: /*?mod=voprosy_moderatora
+Disallow: /*?mod=vhod_registraciya
+Disallow: /*action=
+Disallow: /quiz_rating/public/zagruzki/
+
+Allow: /quiz_rating/public/oformlenie/
